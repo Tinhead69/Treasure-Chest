@@ -2,9 +2,11 @@
   <div class="browser-toolbar">
     <label>
       <span>{{localize "TREASURE_CHEST.Browser.Source"}}</span>
-      <select data-role="source">
+      <select data-role="source" {{#unless sources}}disabled{{/unless}}>
         {{#each sources}}
         <option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+        {{else}}
+        <option>{{localize "TREASURE_CHEST.Browser.NoSources"}}</option>
         {{/each}}
       </select>
     </label>

@@ -1,15 +1,11 @@
-import { GEAR_TYPES, isChest } from "./data.js";
+import { GEAR_TYPES, isChest, MODULE_ID } from "./data.js";
 import { addDocumentToChest } from "./loot.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 const SLOW_LOAD_MS = 3000;
 
-/** @type {Map<string, boolean>} */
-const gearPackCache = new Map();
-
-/** @type {{ id: string, label: string }[]|null} */
-let sourcesCache = null;
+const MIN_SOURCE_ITEMS = 5;
 
 let noticeGeneration = 0;
 let slowTimer = 0;
@@ -86,48 +82,43 @@ function rowsFromIndex(index) {
 
 /**
  * @param {CompendiumCollection} pack
- * @returns {Promise<boolean>}
+ * @returns {Promise<object[]>}
  */
-async function packContainsGear(pack) {
-  if (gearPackCache.has(pack.collection)) return gearPackCache.get(pack.collection);
-  let hasGear = false;
-  try {
-    const index = await pack.getIndex({ fields: ["type"] });
-    const rows = rowsFromIndex(index);
-    const types = new Set(rows.map((entry) => entry.type).filter(Boolean));
-    if (types.size) {
-      hasGear = [...types].some((type) => GEAR_TYPES.has(type));
-    } else if (rows.length) {
-      const matches = await pack.getDocuments({ type__in: [...GEAR_TYPES] });
-      hasGear = matches.length > 0;
-    }
-  } catch (error) {
-    console.error("Treasure Chest | Could not index compendium", pack.collection, error);
-    hasGear = false;
-  }
-  gearPackCache.set(pack.collection, hasGear);
-  return hasGear;
+async function packGear(pack) {
+  const index = await pack.getIndex({ fields: ["type", "img", `flags.${MODULE_ID}.isChest`] });
+  return rowsFromIndex(index).filter((entry) => GEAR_TYPES.has(entry.type)
+    && entry.flags?.[MODULE_ID]?.isChest !== true);
+}
+
+function worldGear() {
+  return game.items.filter((item) => GEAR_TYPES.has(item.type) && !isChest(item));
 }
 
 /**
- * World items, plus item compendiums that actually contain gear.
+ * Sources with at least five eligible items.
  * @returns {Promise<{ id: string, label: string }[]>}
  */
 export async function listItemSources() {
-  if (sourcesCache) return sourcesCache;
-  const sources = [{ id: "world", label: game.i18n.localize("TREASURE_CHEST.Browser.World") }];
+  const sources = [];
+  if (worldGear().length >= MIN_SOURCE_ITEMS) {
+    sources.push({ id: "world", label: game.i18n.localize("TREASURE_CHEST.Browser.World") });
+  }
   const packs = [];
   for (const pack of game.packs) {
     if (pack.documentName !== "Item") continue;
-    if (!(await packContainsGear(pack))) continue;
+    try {
+      if ((await packGear(pack)).length < MIN_SOURCE_ITEMS) continue;
+    } catch (error) {
+      console.error("Treasure Chest | Could not index compendium", pack.collection, error);
+      continue;
+    }
     packs.push({
       id: pack.collection,
       label: pack.metadata?.label || pack.title || pack.collection
     });
   }
   packs.sort((a, b) => a.label.localeCompare(b.label));
-  sourcesCache = sources.concat(packs);
-  return sourcesCache;
+  return sources.concat(packs);
 }
 
 /**
@@ -136,8 +127,7 @@ export async function listItemSources() {
  */
 export async function loadBrowserEntries(sourceId) {
   if (sourceId === "world") {
-    return game.items
-      .filter((item) => GEAR_TYPES.has(item.type) && !isChest(item))
+    return worldGear()
       .map((item) => ({
         id: item.id,
         name: item.name,
@@ -149,10 +139,7 @@ export async function loadBrowserEntries(sourceId) {
 
   const pack = game.packs.get(sourceId);
   if (!pack) return [];
-  const index = await pack.getIndex({ fields: ["type", "img"] });
-  const rows = rowsFromIndex(index);
-  return rows
-    .filter((entry) => GEAR_TYPES.has(entry.type))
+  return (await packGear(pack))
     .map((entry) => ({
       id: entry._id,
       name: entry.name,
@@ -197,16 +184,13 @@ export class ItemBrowserDialog extends HandlebarsApplicationMixin(ApplicationV2)
 
   /** @override */
   async _prepareContext() {
-    const pack = this.sourceId === "world" ? null : game.packs.get(this.sourceId);
-    const message = sourcesCache
-      ? game.i18n.format("TREASURE_CHEST.Browser.LoadingPack", {
-        name: pack?.metadata?.label || pack?.title || this.sourceId
-      })
-      : game.i18n.localize("TREASURE_CHEST.Browser.LoadingScan");
-    const endNotice = beginSlowNotice(message);
+    const endNotice = beginSlowNotice(game.i18n.localize("TREASURE_CHEST.Browser.LoadingScan"));
     try {
       let sources = await listItemSources();
-      if (!sources.some((source) => source.id === this.sourceId)) this.sourceId = "world";
+      if (!sources.some((source) => source.id === this.sourceId)) {
+        this.sourceId = sources[0]?.id ?? null;
+        this.query = "";
+      }
       sources = sources.map((source) => ({
         ...source,
         selected: source.id === this.sourceId
@@ -214,7 +198,7 @@ export class ItemBrowserDialog extends HandlebarsApplicationMixin(ApplicationV2)
       let entries = [];
       this.loadError = false;
       try {
-        entries = await loadBrowserEntries(this.sourceId);
+        if (this.sourceId) entries = await loadBrowserEntries(this.sourceId);
       } catch (error) {
         console.error("Treasure Chest | Item browser failed", error);
         this.loadError = true;
