@@ -10,7 +10,7 @@ const HIDE_BARS = () => foundry.CONST.TOKEN_DISPLAY_MODES.NONE;
 async function markerFolder() {
   const existing = game.folders?.find((folder) => folder.type === "Actor" && folder.getFlag(MODULE_ID, "markers"));
   if (existing) return existing;
-  return foundry.documents.Folder.create({
+  return foundry.documents.Folder.implementation.create({
     name: "Treasure Chests",
     type: "Actor",
     flags: { [MODULE_ID]: { markers: true } }
@@ -37,7 +37,7 @@ async function markerActor(item) {
 
   const folder = await markerFolder();
   const none = foundry.CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE;
-  return foundry.documents.Actor.create({
+  return foundry.documents.Actor.implementation.create({
     name: item.name,
     type: "npc",
     img: src,
@@ -113,6 +113,7 @@ async function createChestToken(scene, item, x, y) {
   const size = scene.grid?.size || 100;
   const src = item.img || chestArtwork();
   const actor = await markerActor(item);
+  if (!actor) throw new Error("Foundry did not create the chest's marker actor.");
   const existing = scene.tokens.find((token) => token.getFlag(MODULE_ID, "chestUuid") === item.uuid);
   const position = {
     x: x - size / 2,
@@ -125,7 +126,7 @@ async function createChestToken(scene, item, x, y) {
     await existing.update(position);
     return;
   }
-  await scene.createEmbeddedDocuments("Token", [{
+  const [token] = await scene.createEmbeddedDocuments("Token", [{
     name: item.name,
     actorId: actor.id,
     x: position.x,
@@ -140,6 +141,7 @@ async function createChestToken(scene, item, x, y) {
     hidden: isChestHidden(item),
     flags: { [MODULE_ID]: { chestUuid: item.uuid } }
   }]);
+  if (!token) throw new Error("Foundry did not create the chest token.");
 }
 
 /**
@@ -183,6 +185,7 @@ function onDropCanvasData(canvas, data) {
 
   createChestToken(canvas.scene, item, data.x, data.y).catch((error) => {
     console.error("Treasure Chest | Failed to place chest", error);
+    ui.notifications.error(game.i18n.localize("TREASURE_CHEST.Notifications.PlacementFailed"));
   });
   return false;
 }

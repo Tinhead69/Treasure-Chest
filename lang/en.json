@@ -187,6 +187,7 @@
       "NotGear": "Only gear can be placed in a chest.",
       "NestedChest": "A chest cannot be stored inside another chest.",
       "GmPlaceOnly": "Only the GM can place a chest on a scene.",
+      "PlacementFailed": "Could not place the treasure chest. See the browser console for details.",
       "NoDestination": "Choose a character to receive the loot.",
       "MissingContainer": "That container is no longer on the character.",
       "Unresolved": "Could not find {name}.",
