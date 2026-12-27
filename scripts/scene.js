@@ -107,15 +107,21 @@ export async function syncChestMarkers(item) {
  * @param {Item} item
  * @param {number} x
  * @param {number} y
+ * @param {Level|null} level
  * @returns {Promise<void>}
  */
-async function createChestToken(scene, item, x, y) {
+async function createChestToken(scene, item, x, y, level = null) {
   const size = scene.grid?.size || 100;
   const src = item.img || chestArtwork();
   const actor = await markerActor(item);
   if (!actor) throw new Error("Foundry did not create the chest's marker actor.");
   const existing = scene.tokens.find((token) => token.getFlag(MODULE_ID, "chestUuid") === item.uuid);
+  const levelPosition = level ? {
+    level: level.id,
+    elevation: level.clampElevation(Number.isFinite(level.elevation.bottom) ? level.elevation.bottom : 0)
+  } : {};
   const position = {
+    ...levelPosition,
     x: x - size / 2,
     y: y - size / 2,
     name: item.name,
@@ -127,6 +133,7 @@ async function createChestToken(scene, item, x, y) {
     return;
   }
   const [token] = await scene.createEmbeddedDocuments("Token", [{
+    ...levelPosition,
     name: item.name,
     actorId: actor.id,
     x: position.x,
@@ -183,7 +190,7 @@ function onDropCanvasData(canvas, data) {
   }
   if (!Number.isFinite(data.x) || !Number.isFinite(data.y) || !canvas.scene) return false;
 
-  createChestToken(canvas.scene, item, data.x, data.y).catch((error) => {
+  createChestToken(canvas.scene, item, data.x, data.y, canvas.level).catch((error) => {
     console.error("Treasure Chest | Failed to place chest", error);
     ui.notifications.error(game.i18n.localize("TREASURE_CHEST.Notifications.PlacementFailed"));
   });
